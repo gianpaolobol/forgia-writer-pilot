@@ -1,0 +1,58 @@
+name: Synthetic atomic Git capability pilot
+on:
+  push:
+    branches:
+      - ai/codex/pilot-ci
+permissions:
+  contents: read
+jobs:
+  atomic:
+    if: github.repository == 'gianpaolobol/forgia-writer-pilot' && github.ref == 'refs/heads/ai/codex/pilot-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Test two-reference all-or-nothing push against real GitHub
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=b6c3a9688c45d0005aab0ef127094d3e403becdc
+          previous=ae090decd90f9f33c6770699059c0a16551375f2
+          target=refs/heads/ai/codex/gate
+          rival=refs/heads/ai/claude/gate
+          fence=refs/heads/ai/forgia/fence
+          read_ref() { git ls-remote --refs origin "$1" | cut -f1; }
+          test "$(read_ref refs/heads/main)" = "$base"
+          test "$(read_ref "$target")" = "$base"
+          test "$(read_ref "$rival")" = "$base"
+          test "$(read_ref "$fence")" = "$previous"
+          git config user.name "Forgia synthetic pilot"
+          git config user.email "forgia-pilot@users.noreply.github.com"
+          tree=$(git rev-parse "$base^{tree}")
+          marker_tree=$(git rev-parse "$previous^{tree}")
+          winner=$(printf 'Synthetic winner\n\nForgia-Fence: 1\n' | git commit-tree "$tree" -p "$base")
+          loser=$(printf 'Synthetic rival\n\nForgia-Fence: 1\n' | git commit-tree "$tree" -p "$base")
+          wm=$(printf 'Synthetic winner marker\n\nForgia-Repository: gianpaolobol/forgia-writer-pilot\nForgia-Fence: 1\nForgia-Operation: pilot-winner\nForgia-Ref: %s\nForgia-Commit: %s\n' "$target" "$winner" | git commit-tree "$marker_tree" -p "$previous")
+          lm=$(printf 'Synthetic rival marker\n\nForgia-Repository: gianpaolobol/forgia-writer-pilot\nForgia-Fence: 1\nForgia-Operation: pilot-rival\nForgia-Ref: %s\nForgia-Commit: %s\n' "$rival" "$loser" | git commit-tree "$marker_tree" -p "$previous")
+          if ! git push --atomic --porcelain origin "$winner:$target" "$wm:$fence"; then
+            test "$(read_ref "$target")" = "$base"
+            test "$(read_ref "$fence")" = "$previous"
+            echo "ATOMIC_CAPABILITY_NOT_CONFIRMED; both refs unchanged"
+            exit 1
+          fi
+          test "$(read_ref "$target")" = "$winner"
+          test "$(read_ref "$fence")" = "$wm"
+          echo "ATOMIC_WINNER_CONFIRMED"
+          if git push --atomic --porcelain origin "$loser:$rival" "$lm:$fence"; then
+            echo "Unexpected competing marker accepted"
+            exit 1
+          fi
+          test "$(read_ref "$rival")" = "$base"
+          test "$(read_ref "$fence")" = "$wm"
+          test "$(read_ref "$target")" = "$winner"
+          test "$(read_ref refs/heads/main)" = "$base"
+          echo "ATOMIC_CONFLICT_REJECTED; both losing refs unchanged; main unchanged"
