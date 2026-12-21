@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: gianpaolobol/Forgia
-          ref: e23b4b75b9a1d1ad41721cd3217381ef5e412c81
+          ref: b43d25917bcd7a12b7726186c8a4967801f045c2
           path: forgia
           persist-credentials: false
       - uses: actions/setup-node@v5
@@ -36,10 +36,11 @@ jobs:
           import {join} from 'node:path';
           import {tmpdir} from 'node:os';
           import {openRepoWriteLock} from './server/repoWriteLock.ts';
-          import {createGitHubRemoteGitPort, openRemoteRepoWriter} from './server/repoRemoteWriter.ts';
+          import {createGitHubRemoteGitPort, openRemoteRepoWriter, isGitHubInstallationToken} from './server/repoRemoteWriter.ts';
           const token = process.env.PILOT_INSTALLATION_TOKEN;
           delete process.env.PILOT_INSTALLATION_TOKEN;
           assert.ok(token, 'scoped ephemeral token unavailable');
+          assert.ok(isGitHubInstallationToken(token), 'GitHub token format not supported');
           const repo = 'gianpaolobol/forgia-writer-pilot';
           const url = 'https://github.com/' + repo + '.git';
           const base = 'b6c3a9688c45d0005aab0ef127094d3e403becdc';
@@ -103,7 +104,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: gianpaolobol/Forgia
-          ref: e23b4b75b9a1d1ad41721cd3217381ef5e412c81
+          ref: b43d25917bcd7a12b7726186c8a4967801f045c2
           path: forgia
           persist-credentials: false
       - uses: actions/setup-node@v5
