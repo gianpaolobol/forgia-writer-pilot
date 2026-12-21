@@ -1,0 +1,58 @@
+name: Synthetic exclusive-writer denial pilot
+on:
+  push:
+    branches:
+      - ai/codex/gate-denial-pilot
+permissions:
+  contents: read
+jobs:
+  deny-direct:
+    if: github.repository == 'gianpaolobol/forgia-writer-pilot' && github.ref == 'refs/heads/ai/codex/gate-denial-pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Prove ordinary repository token cannot update protected refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=30bb3002d1e6be86f77f584d61e69404b645bdd5
+          previous=f7227202f75f9717278cc72b3ae88e26b2fc6489
+          untouched=0446887343e9d40910f3bc7c367823fb49f159a4
+          main=b6c3a9688c45d0005aab0ef127094d3e403becdc
+          target=refs/heads/ai/claude/gate
+          fence=refs/heads/ai/forgia/fence
+          read_ref() { git ls-remote --refs origin "$1" | cut -f1; }
+          unchanged() {
+            test "$(read_ref "$target")" = "$base"
+            test "$(read_ref "$fence")" = "$previous"
+            test "$(read_ref refs/heads/ai/codex/gate)" = "$untouched"
+            test "$(read_ref refs/heads/main)" = "$main"
+          }
+          unchanged
+          git config user.name "Forgia synthetic denial pilot"
+          git config user.email "forgia-pilot@users.noreply.github.com"
+          target_tree=$(git rev-parse "$base^{tree}")
+          marker_tree=$(git rev-parse "$previous^{tree}")
+          next=$(printf 'Synthetic unauthorized fast-forward\n\nForgia-Fence: 4\n' | git commit-tree "$target_tree" -p "$base")
+          next_marker=$(printf 'Synthetic unauthorized marker\n\nForgia-Repository: gianpaolobol/forgia-writer-pilot\nForgia-Fence: 4\nForgia-Operation: denial-pilot\nForgia-Ref: %s\nForgia-Commit: %s\n' "$target" "$next" | git commit-tree "$marker_tree" -p "$previous")
+          rejected() {
+            if git push --atomic --porcelain origin "$@" > "$RUNNER_TEMP/denial.log" 2>&1; then
+              echo "ERROR: ordinary workflow token bypassed the ruleset"
+              exit 1
+            fi
+            cat "$RUNNER_TEMP/denial.log"
+            grep -Eiq 'GH013|repository rule violations|Cannot update this protected ref|protected branch hook declined' "$RUNNER_TEMP/denial.log"
+            unchanged
+          }
+          rejected "$next:$target"
+          echo "DIRECT_TARGET_UPDATE_DENIED"
+          rejected "$next_marker:$fence"
+          echo "DIRECT_MARKER_UPDATE_DENIED"
+          rejected "$next:$target" "$next_marker:$fence"
+          echo "ATOMIC_UPDATE_WITH_ORDINARY_TOKEN_DENIED"
+          unchanged
